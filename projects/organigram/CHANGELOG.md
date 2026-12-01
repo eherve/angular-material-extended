@@ -1,5 +1,10 @@
 # Changelog
 
+## 22.2.2 — 2026-12-01
+
+- Support numeric node order within each topological rank.
+- Use separate connector tracks where links from different parents would overlap.
+
 ## 22.2.1 — 2026-10-27
 
 - Route graph connectors through centered orthogonal branches and keep ancestor highlights above shared segments.

@@ -1,4 +1,4 @@
-import { Graph, graphlib, layout, type GraphLabel, type NodeLabel, type EdgeLabel } from '@dagrejs/dagre';
+import { Graph, graphlib, layout, type GraphLabel, type NodeLabel, type EdgeLabel, type LayoutOptions } from '@dagrejs/dagre';
 import type {
   OrganigramGraphEdge,
   OrganigramGraphLayout,
@@ -253,6 +253,156 @@ function orthogonalPath(
     .join(' ');
 }
 
+function compareId(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function orderWithinRanks<T>(nodes: readonly OrganigramGraphNode<T>[]): LayoutOptions {
+  const sorted = [...nodes].sort(
+    (left, right) => left.order! - right.order! || compareId(left.id, right.id),
+  );
+  return {
+    customOrder: (graph, order) => {
+      order(graph);
+      const positionsByRank = new Map<number, NodeLabel[]>();
+      for (const { id } of sorted) {
+        const node = graph.node(id)!;
+        const positions = positionsByRank.get(node.rank!) ?? [];
+        positions.push(node);
+        positionsByRank.set(node.rank!, positions);
+      }
+      // Dagre also allocates slots to the dummy nodes used to route long edges.
+      for (const positions of positionsByRank.values()) {
+        const slots = positions.map(node => node.order!).sort((left, right) => left - right);
+        positions.forEach((node, index) => {
+          node.order = slots[index];
+        });
+      }
+    },
+  };
+}
+
+interface ConnectorBend {
+  across: number;
+  gapCenter: number;
+  rail: number;
+}
+
+interface ConnectorSpan {
+  lower: number;
+  upper: number;
+  bends: ConnectorBend[];
+}
+
+interface ConnectorRun {
+  source: string;
+  target: string;
+  start: number;
+  end: number;
+}
+
+function topologyPaths(
+  graph: Graph<GraphLabel, NodeLabel, EdgeLabel>,
+  edges: readonly (OrganigramGraphEdge & { id: string })[],
+  direction: NonNullable<OrganigramGraphOptions['direction']>,
+  gap: number,
+): Map<string, string> {
+  const vertical = direction === 'TB' || direction === 'BT';
+  const sign = direction === 'TB' || direction === 'LR' ? 1 : -1;
+  const groupsByRail = new Map<number, Map<string, ConnectorSpan>>();
+  const routes = edges.map(({ id, source, target }) => {
+    const from = graph.node(source)!;
+    const to = graph.node(target)!;
+    const start = vertical ? from.y! + sign * from.height / 2 : from.x! + sign * from.width / 2;
+    const end = vertical ? to.y! - sign * to.height / 2 : to.x! - sign * to.width / 2;
+    const sourceCenter = vertical ? from.x! : from.y!;
+    const targetCenter = vertical ? to.x! : to.y!;
+    const points = graph.edge(source, target)!.points!;
+    const bends: ConnectorBend[] = [];
+    let across = sourceCenter;
+    // Dagre alternates waypoints in rank gaps with dummy nodes inside the intermediate ranks.
+    for (let index = 1; index < points.length - 1; index += 2) {
+      const rail = vertical ? points[index].y : points[index].x;
+      const next = points[index + 1];
+      const nextAcross = index + 1 === points.length - 1 ? targetCenter : vertical ? next.x : next.y;
+      const bend = { gapCenter: rail, rail, across: nextAcross };
+      bends.push(bend);
+      const groups = groupsByRail.get(rail) ?? new Map<string, ConnectorSpan>();
+      groupsByRail.set(rail, groups);
+      const span = groups.get(source) ?? { lower: across, upper: across, bends: [] };
+      span.lower = Math.min(span.lower, across, nextAcross);
+      span.upper = Math.max(span.upper, across, nextAcross);
+      span.bends.push(bend);
+      groups.set(source, span);
+      across = nextAcross;
+    }
+    return { id, source, target, start, end, sourceCenter, targetCenter, bends };
+  });
+
+  const lastRailByGap = new Map<number, number>();
+  for (const [rail, groups] of groupsByRail) {
+    const lanes: ConnectorSpan[][] = [];
+    for (const span of [...groups.values()].sort((left, right) => left.lower - right.lower)) {
+      const lane = lanes.find(lane => lane[lane.length - 1].upper < span.lower);
+      if (lane) lane.push(span);
+      else lanes.push([span]);
+    }
+    lanes.forEach((lane, index) => {
+      const coordinate = rail + sign * gap * ((index + 1) / (lanes.length + 1) - 0.5);
+      for (const span of lane) for (const bend of span.bends) bend.rail = coordinate;
+      lastRailByGap.set(rail, sign * coordinate);
+    });
+  }
+
+  const runsByAcross = new Map<number, ConnectorRun[]>();
+  for (const { source, target, start, end, sourceCenter, bends } of routes) {
+    let across = sourceCenter;
+    let runStart = sign * start;
+    for (const { rail, across: nextAcross } of [...bends, { rail: end, across }]) {
+      const runs = runsByAcross.get(across) ?? [];
+      runs.push({ source, target, start: runStart, end: sign * rail });
+      runsByAcross.set(across, runs);
+      across = nextAcross;
+      runStart = sign * rail;
+    }
+  }
+
+  const coordinates = (along: number, across: number): string =>
+    vertical ? `${across} ${along}` : `${along} ${across}`;
+  return new Map(routes.map(({ id, source, target, start, end, sourceCenter, targetCenter, bends }) => {
+    let across = sourceCenter;
+    const segments = [`M ${coordinates(start, across)}`];
+    for (const [index, bend] of bends.entries()) {
+      segments.push(`L ${coordinates(bend.rail, across)}`);
+      if (across === bend.across) continue;
+
+      // When the next column is already used by an unrelated connector leaving the previous rank,
+      // approach beside that line until it has turned. Both card attachments stay centered.
+      const runStart = sign * bend.rail;
+      const gapEnd = Math.min(sign * bend.gapCenter + gap / 2, sign * (bends[index + 1]?.rail ?? end));
+      const needsOffset = runsByAcross.get(bend.across)?.some(run =>
+        run.source !== source && run.target !== target && run.start < runStart &&
+        run.end > runStart && run.end < gapEnd,
+      );
+      if (needsOffset) {
+        const offset = Math.sign(across - bend.across) * Math.min(4, Math.abs(across - bend.across) / 2);
+        const approach = bend.across + offset;
+        const reconnect = sign * (lastRailByGap.get(bend.gapCenter)! + gapEnd) / 2;
+        segments.push(
+          `L ${coordinates(bend.rail, approach)}`,
+          `L ${coordinates(reconnect, approach)}`,
+          `L ${coordinates(reconnect, bend.across)}`,
+        );
+      } else {
+        segments.push(`L ${coordinates(bend.rail, bend.across)}`);
+      }
+      across = bend.across;
+    }
+    segments.push(`L ${coordinates(end, targetCenter)}`);
+    return [id, segments.join(' ')];
+  }));
+}
+
 export function layoutOrganigramGraph<T>(
   nodes: readonly OrganigramGraphNode<T>[],
   edges: readonly OrganigramGraphEdge[],
@@ -287,7 +437,7 @@ export function layoutOrganigramGraph<T>(
     marginx: config.margin,
     marginy: config.margin,
   });
-  const sortedNodes = [...nodes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const sortedNodes = [...nodes].sort((a, b) => compareId(a.id, b.id));
   for (const node of sortedNodes) {
     if (!validId(node.id)) throw new OrganigramGraphError('invalid-node-id', 'Node IDs must be nonempty strings');
     if (graph.hasNode(node.id)) throw new OrganigramGraphError('duplicate-node', `Duplicate node: ${node.id}`);
@@ -301,7 +451,7 @@ export function layoutOrganigramGraph<T>(
   }
   const sortedEdges = edges
     .map((edge) => ({ ...edge, id: edgeId(edge) }))
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort((a, b) => compareId(a.id, b.id));
   const edgeIds = new Set<string>();
   for (const edge of sortedEdges) {
     if (!validId(edge.id) || !graph.hasNode(edge.source) || !graph.hasNode(edge.target))
@@ -314,17 +464,26 @@ export function layoutOrganigramGraph<T>(
   }
   if (!graphlib.alg.isAcyclic(graph)) throw new OrganigramGraphError('cycle', 'Directed graph contains a cycle');
   const orderSequence = config.rankBy === 'order' ? applyNodeOrder(graph, sortedNodes, sortedEdges) : [];
+  const sortWithinRank = config.rankBy === 'topology' && options.orderWithinRank;
+  if (sortWithinRank && sortedNodes.some(node => !Number.isFinite(node.order)))
+    throw new OrganigramGraphError('invalid-order', 'Every node must supply a finite order');
   if (!nodes.length) return { nodes: [], edges: [], width: 0, height: 0 };
-  layout(graph);
+  layout(graph, sortWithinRank ? orderWithinRanks(sortedNodes) : undefined);
   if (config.rankBy === 'order')
     alignOrderedChains(graph, sortedEdges, orderSequence, config.direction, config.margin);
   const rails = config.rankBy === 'order'
     ? branchRails(graph, sortedEdges, config.direction)
     : new Map<string, number>();
-  const vertical = config.direction === 'TB' || config.direction === 'BT';
-  const backwards = config.direction === 'BT' || config.direction === 'RL';
+  const paths = config.rankBy === 'topology'
+    ? topologyPaths(graph, sortedEdges, config.direction, config.verticalGap)
+    : undefined;
   return {
     nodes: sortedNodes
+      .sort((a, b) => {
+        const left = graph.node(a.id)!;
+        const right = graph.node(b.id)!;
+        return left.rank! - right.rank! || left.order! - right.order!;
+      })
       .map((node) => {
         const box = graph.node(node.id)!;
         return {
@@ -334,16 +493,13 @@ export function layoutOrganigramGraph<T>(
           width: box.width,
           height: box.height,
         };
-      })
-      .sort((a, b) => {
-        const primary = vertical ? a.y + a.height / 2 - b.y - b.height / 2 : a.x + a.width / 2 - b.x - b.width / 2;
-        return (backwards ? -primary : primary) || (vertical ? a.x - b.x : a.y - b.y);
       }),
     edges: sortedEdges.map((edge) => {
+      if (paths) return { ...edge, path: paths.get(edge.id)! };
       const points = graph.edge(edge.source, edge.target)!.points!;
       return {
         ...edge,
-        path: (config.rankBy === 'order' && straightPathIfClear(graph, edge.source, edge.target, config.direction)) ||
+        path: straightPathIfClear(graph, edge.source, edge.target, config.direction) ||
           (rails.has(edge.source) && branchPathIfClear(
             graph, edge.source, edge.target, rails.get(edge.source)!, config.direction,
           )) ||

@@ -16,6 +16,7 @@ export interface OrganigramGraphEdge {
 export interface OrganigramGraphOptions {
   direction?: 'TB' | 'BT' | 'LR' | 'RL';
   rankBy?: 'topology' | 'order';
+  orderWithinRank?: boolean;
   nodeWidth?: number;
   nodeHeight?: number;
   horizontalGap?: number;

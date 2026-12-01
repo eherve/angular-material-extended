@@ -69,6 +69,90 @@ test('is deterministic after input reorder and supports disconnected graphs and 
   });
 });
 
+test('orders positions left to right within each rank using their supplied order', () => {
+  const positions = [
+    { id: 'a', label: 'Direction', order: 2 },
+    { id: 'b', label: 'Commerciale régionale', order: 1 },
+    { id: 'c', label: 'Commerciale nationale', order: 0 },
+    { id: 'd', label: 'Technicien', order: 4 },
+    { id: 'e', label: 'Exploitation', order: 3 },
+  ];
+  const result = layoutOrganigramGraph(positions, [edge('a', 'd'), edge('a', 'e')], {
+    orderWithinRank: true,
+  });
+  assert.deepEqual(result.nodes.map(({ id }) => id), ['c', 'b', 'a', 'e', 'd']);
+  assert.equal(result.nodes[0].y, result.nodes[2].y);
+  assert.equal(result.nodes[3].y, result.nodes[4].y);
+  assert.ok(result.nodes[3].y > result.nodes[2].y);
+});
+
+test('preserves within-rank keyboard order with fractional measured heights', () => {
+  const result = layoutOrganigramGraph(
+    [{ id: 'root', order: 0 }, { id: 'a', order: 1 }, { id: 'b', order: 2 }],
+    [edge('root', 'a'), edge('root', 'b')],
+    { orderWithinRank: true },
+    new Map([['root', { width: 20, height: 64 }], ['a', { width: 20, height: 64.1 }], ['b', { width: 20, height: 100.3 }]]),
+  );
+  assert.deepEqual(result.nodes.map(({ id }) => id), ['root', 'a', 'b']);
+});
+
+for (const direction of ['TB', 'BT', 'LR', 'RL']) {
+  test(`keeps crossing connectors to different leaf cards separate (${direction})`, () => {
+    const result = layoutOrganigramGraph(
+      ['root', 'a', 'b', 'c', 'd'].map((id, order) => ({ id, order })),
+      [edge('root', 'a'), edge('root', 'b'), edge('a', 'd'), edge('b', 'c')],
+      { direction, orderWithinRank: true },
+    );
+    const runs = id => {
+      const points = pathPoints(result.edges.find(edge => edge.id === id).path);
+      return points.slice(1).map((end, index) => [points[index], end]);
+    };
+    for (const [firstStart, firstEnd] of runs('a:d')) {
+      for (const [secondStart, secondEnd] of runs('b:c')) {
+        for (const axis of [0, 1]) {
+          if (firstStart[axis] !== firstEnd[axis] || firstStart[axis] !== secondStart[axis] ||
+              secondStart[axis] !== secondEnd[axis]) continue;
+          const along = 1 - axis;
+          assert.ok(Math.max(Math.min(firstStart[along], firstEnd[along]), Math.min(secondStart[along], secondEnd[along])) >=
+            Math.min(Math.max(firstStart[along], firstEnd[along]), Math.max(secondStart[along], secondEnd[along])));
+        }
+      }
+    }
+  });
+
+  test(`keeps branches from distinct parents on distinct rails (${direction})`, () => {
+    const result = layoutOrganigramGraph(
+      ['root', 'a', 'b', 'c', 'd', 'e', 'f'].map(node),
+      [
+        edge('root', 'a'), edge('root', 'b'), edge('a', 'c'), edge('b', 'c'),
+        edge('b', 'd'), edge('a', 'e'), edge('a', 'f'),
+      ],
+      { direction },
+    );
+    const across = direction === 'TB' || direction === 'BT' ? 0 : 1;
+    const along = 1 - across;
+    const segments = result.edges.flatMap(({ id, source, path }) => {
+      const points = pathPoints(path);
+      return points.slice(1).flatMap((point, index) => {
+        const previous = points[index];
+        if (point[along] !== previous[along]) return [];
+        return [{
+          id, source, rail: point[along],
+          start: Math.min(point[across], previous[across]),
+          end: Math.max(point[across], previous[across]),
+        }];
+      });
+    });
+    for (const [index, first] of segments.entries()) {
+      for (const second of segments.slice(index + 1)) {
+        if (first.source === second.source || first.rail !== second.rail) continue;
+        assert.ok(first.end <= second.start || second.end <= first.start,
+          `${first.id} and ${second.id} overlap on rail ${first.rail}`);
+      }
+    }
+  });
+}
+
 test('rejects malformed graphs and cycles before passing them to the layout engine', () => {
   const reject = (n, e, code, options) =>
     assert.throws(
