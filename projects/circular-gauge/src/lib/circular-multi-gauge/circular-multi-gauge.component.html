@@ -1,0 +1,23 @@
+<svg viewBox="0 0 148 148" role="group" [attr.aria-label]="label()" [attr.stroke-width]="geometry().strokeWidth">
+  @for (entry of geometry().rings; track entry.ring.id) {
+    <g
+      tabindex="0"
+      role="img"
+      [attr.aria-label]="entry.ring.label"
+      [style.color]="entry.ring.color"
+      [ngxMatTooltip]="ringTooltip()"
+      [ngxMatTooltipContext]="{ $implicit: entry.ring }">
+      <circle class="track" cx="74" cy="74" [attr.r]="entry.radius" />
+      @if (entry.progress > 0) {
+        <circle
+          class="progress"
+          cx="74"
+          cy="74"
+          [attr.r]="entry.radius"
+          pathLength="100"
+          [attr.stroke-dasharray]="entry.progress + ' 100'"
+          transform="rotate(-90 74 74)" />
+      }
+    </g>
+  }
+</svg>

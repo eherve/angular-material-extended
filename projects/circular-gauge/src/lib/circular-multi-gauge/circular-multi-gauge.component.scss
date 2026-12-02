@@ -1,0 +1,41 @@
+/** @format */
+:host {
+  display: inline-flex;
+  inline-size: 148px;
+  max-inline-size: 100%;
+  color: var(--ngx-mat-circular-gauge-color, var(--mat-sys-primary, currentColor));
+}
+
+svg {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  fill: none;
+}
+
+circle {
+  stroke: currentColor;
+}
+
+.track {
+  opacity: 0.2;
+  pointer-events: stroke;
+}
+
+.progress {
+  pointer-events: none;
+}
+
+svg:has(> g:hover) > g:not(:hover),
+svg:not(:has(> g:hover)):has(> g:focus-visible) > g:not(:focus-visible),
+svg:not(:has(> g:is(:hover, :focus-visible))):has(> g[aria-describedby]) > g:not([aria-describedby]) {
+  opacity: var(--ngx-mat-circular-multi-gauge-inactive-opacity, 1);
+}
+
+g:focus-visible {
+  outline: none;
+
+  .track {
+    opacity: 0.55;
+  }
+}
