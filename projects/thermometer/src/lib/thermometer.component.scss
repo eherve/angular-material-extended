@@ -15,3 +15,22 @@ svg {
 #value {
   transition: clip-path 0.3s ease;
 }
+
+:host(.value-right) {
+  display: inline-block;
+  height: var(--ngx-mat-thermometer-height, 64px);
+}
+#container.value-right {
+  flex-direction: row;
+  width: max-content;
+  gap: var(--ngx-mat-thermometer-value-gap, 8px);
+  #value-text {
+    order: 1;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  svg {
+    flex: 0 0 auto;
+    width: auto;
+  }
+}

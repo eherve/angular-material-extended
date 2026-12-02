@@ -1,9 +1,11 @@
 <!-- @format -->
 
-<div id="container" [class.has-setpoint]="displaySetpoint() !== null">
+<div id="container" [class.has-setpoint]="displaySetpoint() !== null" [class.value-right]="valuePosition() === 'right'">
   <span id="value-text" [style.color]="displayColor()">
     @if (displayValue() !== null) {
       {{ displayValue() | number: round() }}&nbsp;<span>{{ unit() }}</span>
+    } @else if (valuePosition() === 'right') {
+      —
     } @else {
       &nbsp;
     }

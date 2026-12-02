@@ -77,4 +77,39 @@ describe("ThermometerComponent", () => {
       "50%",
     );
   });
+  it("puts the value beside the native vector and preserves zero and unknown values", () => {
+    const fixture = TestBed.createComponent(ThermometerComponent);
+    const host: HTMLElement = fixture.nativeElement;
+    host.style.display = "block";
+    host.style.height = "80px";
+    fixture.componentRef.setInput("valuePosition", "right");
+    fixture.componentRef.setInput("value", 0);
+    fixture.detectChanges();
+    const value = host.querySelector("#value-text") as HTMLElement;
+    const vector = host.querySelector("svg")!;
+    expect(value.textContent?.replace(/\s/g, "")).toBe("0°C");
+    expect(value.getBoundingClientRect().left).toBeGreaterThanOrEqual(vector.getBoundingClientRect().right);
+    expect(host.querySelectorAll(".graduations line").length).toBe(21);
+    fixture.componentRef.setInput("value", null);
+    fixture.detectChanges();
+    expect(value.textContent?.trim()).toBe("—");
+    expect(host.getAttribute("aria-label")).toBe("—");
+    fixture.componentRef.setInput("valuePosition", "default");
+    fixture.detectChanges();
+    expect(value.textContent?.trim()).toBe("");
+  });
+  it("uses a bounded right-layout height without a parent height and allows explicit sizing", () => {
+    const fixture = TestBed.createComponent(ThermometerComponent);
+    const host: HTMLElement = fixture.nativeElement;
+    fixture.componentRef.setInput("valuePosition", "right");
+    fixture.componentRef.setInput("value", 42);
+    fixture.detectChanges();
+    const vector = host.querySelector("svg")!;
+    expect(getComputedStyle(host).height).toBe("64px");
+    expect(vector.getBoundingClientRect().height).toBe(64);
+    expect(vector.getBoundingClientRect().width).toBeLessThan(64);
+    host.style.height = "80px";
+    fixture.detectChanges();
+    expect(vector.getBoundingClientRect().height).toBe(80);
+  });
 });

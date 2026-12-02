@@ -23,6 +23,7 @@ export type ThermometerIcon =
   standalone: true,
   host: {
     role: "img",
+    "[class.value-right]": "valuePosition() === 'right'",
     "[attr.aria-label]":
       "displayValue() === null ? '—' : displayValue() + ' ' + unit()",
   },
@@ -42,6 +43,7 @@ export class ThermometerComponent {
   readonly value = input<number | null | undefined>(null);
   readonly unit = input("°C");
   readonly round = input("0.0-0");
+  readonly valuePosition = input<"default" | "right">("default");
   readonly icon = input<ThermometerIcon>();
   readonly color = input<string>();
   readonly setpointLabel = input("Consigne");

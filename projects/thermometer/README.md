@@ -35,3 +35,30 @@ Public CSS properties: `--ngx-mat-thermometer-color`,
 The original vector artwork is retained; no raster assets or business dependencies.
 
 Build: `npm run build:thermometer`. Tests: `npm run test:thermometer`.
+
+## Value beside the vector (22.0.1-sesio.1)
+
+```html
+<app-thermometer [value]="42" valuePosition="right"
+  unit="°C" round="1.0-2" style="height:64px" />
+```
+
+`valuePosition: 'default' | 'right'` defaults to `default`, keeping the value above
+the original vector. `right` places that same formatted value beside the SVG;
+threshold colors, graduations, clamped geometry and setpoints remain native.
+A measured zero stays visible. Missing/nonfinite values show an em dash in the
+right layout; the default layout retains its existing blank value. The host's
+image role and accessible value/unit are unchanged. The right layout defaults to 64px when no height is supplied; an inline height
+or `--ngx-mat-thermometer-height` overrides it. The default layout keeps its
+existing parent-height contract; there is no viewport crop or duplicated vector/value.
+
+Additional public token: `--ngx-mat-thermometer-value-gap` (8px). This local
+prerelease can be built and packed without publication.
+
+### Local prerelease change log
+
+- `22.0.1-sesio.1`: documented local packaging; both native controls support
+  `valuePosition="right"` while preserving default rendering. The thermometer
+  right layout has a bounded 64px fallback and configurable height. The gauge
+  accepts a diameter with proportionally scaled ring thickness.
+- `22.0.0`: original centered gauge / top-value thermometer API.
