@@ -10,6 +10,8 @@ import { NgxMatDatatableStateService } from './datatable-state.type';
 type Opacity<Record> = number | ((column: DatatableValueColumn<Record>, row: Record) => number | undefined);
 type Color<Record> = string | ((column: DatatableValueColumn<Record>, row: Record) => string | undefined);
 
+export type DatatableFilterPanelBoundary = 'viewport' | 'datatable';
+
 export type NgxMatDatatableLoadMode = 'pagination' | 'incremental';
 
 export type NgxMatDatatableIncrementalTrigger = 'inView' | 'button';
@@ -34,6 +36,7 @@ export type NgxMatDatatableOptions<Record> = {
   columns: DatatableColumn<Record>[];
   columnMinWith?: number;
   rowMaxHeight?: number;
+  filterPanelBoundary?: DatatableFilterPanelBoundary;
 
   pageSizeOptions?: number[];
   pageSizeOptionsIndex?: number;
@@ -81,6 +84,7 @@ export interface NgxMatDatatableDefaultOptions<Record = any> {
 
   columnMinWith?: number;
   rowMaxHeight?: number;
+  filterPanelBoundary?: DatatableFilterPanelBoundary;
   disableRowAnimation?: boolean;
 
   actions?: {

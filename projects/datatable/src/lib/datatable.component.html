@@ -445,12 +445,14 @@
           @case ("select") {
             <lib-header-select-filter
               [column]="column"
+              [panelBoundary]="options.filterPanelBoundary"
               [formControlName]="searchControlNames[column.columnDef]"
             ></lib-header-select-filter>
           }
           @case ("autocomplete") {
             <lib-header-autocomplete-filter
               [column]="column"
+              [panelBoundary]="options.filterPanelBoundary"
               [formControlName]="searchControlNames[column.columnDef]"
             ></lib-header-autocomplete-filter>
           }

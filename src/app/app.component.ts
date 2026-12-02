@@ -33,6 +33,7 @@ import {
   NgxMatDatasourceService,
   NgxMatDatatableComponent,
   NgxMatDatatableOptions,
+  DatatableFilterPanelBoundary,
 } from "../../projects/datatable/src/public-api";
 
 moment.locale("fr");
@@ -514,6 +515,10 @@ export class AppComponent {
       .reverse(),
     pageSizeOptionsIndex: 2,
   };
+
+  setFilterPanelBoundary(boundary: DatatableFilterPanelBoundary): void {
+    this.datatableOptions = { ...this.datatableOptions, filterPanelBoundary: boundary };
+  }
 
   constructor() {
     let i = 0;

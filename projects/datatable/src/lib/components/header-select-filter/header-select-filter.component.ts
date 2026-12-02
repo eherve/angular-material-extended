@@ -7,6 +7,7 @@ import {
   Component,
   forwardRef,
   inject,
+  input,
   Injector,
   Input,
   OnDestroy,
@@ -30,6 +31,8 @@ import { IsArrayPipe } from "../../pipes/is-array.pipe";
 import { NgxMatDatatableIntl } from "../../datatable.intl";
 import { SafeHtmlPipe } from "../../pipes/safe-html.pipe";
 import { SelectOptionPipe } from "../../pipes/select-option.pipe";
+import type { DatatableFilterPanelBoundary } from "../../types/datatable-options.type";
+import { HeaderFilterPanelSizing } from "../../tools/header-filter-panel-sizing.tool";
 import {
   DatatableSearchListOption,
   DatatableSearchSelectColumn,
@@ -76,6 +79,9 @@ export class HeaderSelectFilterComponent<Record>
   onChange: (value: any) => void = () => {};
 
   onTouched: () => void = () => {};
+
+  readonly panelBoundary = input<DatatableFilterPanelBoundary>();
+  protected readonly panelSizing = new HeaderFilterPanelSizing();
 
   datatableIntl = inject(NgxMatDatatableIntl);
 
@@ -144,6 +150,7 @@ export class HeaderSelectFilterComponent<Record>
   }
 
   ngOnDestroy(): void {
+    this.panelSizing.close();
     this.subsink.unsubscribe();
   }
 

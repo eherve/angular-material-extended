@@ -2,6 +2,7 @@
 
 @if (selectControl) {
   <mat-form-field
+    #filterFormField="matFormField"
     appearance="fill"
     [class.label-resting]="!filterSelect.shouldLabelFloat"
   >
@@ -12,7 +13,8 @@
       [placeholder]="column.placeholder!"
       [multiple]="column.multiple"
       [panelWidth]="column.panelWidth ?? null"
-      (closed)="onTouched()"
+      (opened)="panelSizing.open(filterSelect, filterFormField.getConnectedOverlayOrigin().nativeElement, panelBoundary())"
+      (closed)="panelSizing.close(); onTouched()"
     >
       <mat-select-trigger>
         @if (column.multiple && selectControl.value | isArray) {

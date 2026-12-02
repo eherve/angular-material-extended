@@ -8,6 +8,7 @@ import {
   ElementRef,
   forwardRef,
   inject,
+  input,
   Injector,
   Input,
   OnDestroy,
@@ -50,6 +51,8 @@ import {
 } from "rxjs";
 import { NgxMatDatatableIntl } from "../../datatable.intl";
 import { SafeHtmlPipe } from "../../pipes/safe-html.pipe";
+import type { DatatableFilterPanelBoundary } from "../../types/datatable-options.type";
+import { HeaderFilterPanelSizing } from "../../tools/header-filter-panel-sizing.tool";
 import { stripHtml } from "../../tools/strip-html.tool";
 import {
   DatatableSearchAutocompleteColumn,
@@ -103,6 +106,9 @@ export class HeaderAutocompleteFilterComponent<Record>
 
   private filter$ = new BehaviorSubject<string | undefined>(undefined);
   private nextPage$ = new Subject<void>();
+  readonly panelBoundary = input<DatatableFilterPanelBoundary>();
+  protected readonly panelSizing = new HeaderFilterPanelSizing();
+
   datatableIntl = inject(NgxMatDatatableIntl);
 
   private injector = inject(Injector);
@@ -168,6 +174,7 @@ export class HeaderAutocompleteFilterComponent<Record>
   }
 
   ngOnDestroy(): void {
+    this.panelSizing.close();
     this.viewInitialized = false;
     this.resolutionVersion++;
     this.subsink.unsubscribe();

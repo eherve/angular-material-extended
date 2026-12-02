@@ -89,7 +89,13 @@ the stored filter unchanged; successful resolution refreshes the input without e
 For columns with a resolver, an unresolved value is never displayed as raw text: the input stays blank until its label
 is known, including when lookup fails or returns no option. Columns without a resolver keep their existing display.
 
-## Select filter layout
+## Select and autocomplete filter layout
+
+Select and autocomplete header panels grow to fit their options and scroll when they reach the available height.
+Set `filterPanelBoundary` on the datatable options or in `NGX_MAT_DATATABLE_DEFAULT_OPTIONS`:
+
+- `'viewport'` (default) leaves 8 px below the panel at the bottom of the viewport, even if the table ends earlier.
+- `'datatable'` leaves 8 px before the bottom of the datatable or viewport, whichever comes first.
 
 Selected filter values stay on one line with compact icons and ellipsis for long labels.
 This also applies to multiple selections; the open menu keeps all option labels available.

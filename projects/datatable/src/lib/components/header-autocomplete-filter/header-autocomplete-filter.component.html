@@ -1,7 +1,7 @@
 <!-- @format -->
 
 @if (selectControl) {
-  <mat-form-field appearance="fill">
+  <mat-form-field #filterFormField="matFormField" appearance="fill">
     <mat-label [innerHTML]="column.header | safeHtml"></mat-label>
     <input
       #input
@@ -18,6 +18,8 @@
       #auto="matAutocomplete"
       requireSelection
       [displayWith]="displayWith"
+      (opened)="panelSizing.open(auto, filterFormField.getConnectedOverlayOrigin().nativeElement, panelBoundary())"
+      (closed)="panelSizing.close()"
     >
       @if (column.hasGroup) {
         @for (group of groups; track group) {
