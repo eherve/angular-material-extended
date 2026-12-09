@@ -132,6 +132,7 @@ export type DatatableSearchAutocompleteColumn<Record> = DatatableAutocompleteCol
     placeholder?: string;
     limit?: number;
     loadOnFocus?: boolean;
+    multiple?: boolean;
     hasGroup?: boolean;
     options: (limit: number, skip: number, search: string, filter: any) => Promise<DatatableSearchListOption[]>;
     searchValueOptions?: DatatableSearchListOption[];

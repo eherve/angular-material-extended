@@ -3,44 +3,94 @@
 @if (selectControl) {
   <mat-form-field #filterFormField="matFormField" appearance="fill">
     <mat-label [innerHTML]="column.header | safeHtml"></mat-label>
-    <input
-      #input
-      type="text"
-      [placeholder]="column.placeholder!"
-      matInput
-      [formControl]="selectControl"
-      [matAutocomplete]="auto"
-      (input)="filter()"
-      (focus)="focus()"
-      (blur)="onTouched()"
-    />
+    @if (column.multiple) {
+      <input
+        #input
+        type="text"
+        [placeholder]="column.placeholder!"
+        matInput
+        [value]="multipleQuery() ?? selectionSummary()"
+        [disabled]="selectControl.disabled"
+        [attr.title]="
+          multipleQuery() === null ? selectionSummary() || null : null
+        "
+        class="multiple-search"
+        [matAutocomplete]="auto"
+        (input)="filter()"
+        (focus)="focus()"
+        (blur)="multipleQuery.set(null); onTouched()"
+      />
+    } @else {
+      <input
+        #input
+        type="text"
+        [placeholder]="column.placeholder!"
+        matInput
+        [formControl]="selectControl"
+        [matAutocomplete]="auto"
+        (input)="filter()"
+        (focus)="focus()"
+        (blur)="onTouched()"
+      />
+    }
     <mat-autocomplete
       #auto="matAutocomplete"
-      requireSelection
+      [requireSelection]="!column.multiple"
+      [hideSingleSelectionIndicator]="!!column.multiple"
       [displayWith]="displayWith"
-      (opened)="panelSizing.open(auto, filterFormField.getConnectedOverlayOrigin().nativeElement, panelBoundary())"
-      (closed)="panelSizing.close()"
+      (opened)="
+        openPanel(filterFormField.getConnectedOverlayOrigin().nativeElement)
+      "
+      (closed)="closePanel()"
     >
+      @if (column.multiple) {
+        @for (option of selectedOptions(); track option.value) {
+          <mat-option [value]="option.value" aria-checked="true">
+            <ng-container
+              *ngTemplateOutlet="
+                autocompleteOption;
+                context: { option, checked: true }
+              "
+            ></ng-container>
+          </mat-option>
+        }
+        @if (selectedOptions().length) {
+          <mat-divider
+            class="selection-divider"
+            aria-hidden="true"
+          ></mat-divider>
+        }
+      }
       @if (column.hasGroup) {
-        @for (group of groups; track group) {
+        @for (group of groups; track group.name) {
           <mat-optgroup>
             <mat-label [innerHTML]="group.name | safeHtml"></mat-label>
             @for (option of group.options; track option) {
-              <mat-option [value]="option.value">
-                <ng-container
-                  *ngTemplateOutlet="autocompleteOption; context: { option }"
-                ></ng-container>
-              </mat-option>
+              @if (!optionIsSelected(option.value)) {
+                <mat-option
+                  [value]="option.value"
+                  [attr.aria-checked]="column.multiple ? false : null"
+                >
+                  <ng-container
+                    *ngTemplateOutlet="autocompleteOption; context: { option }"
+                  ></ng-container>
+                </mat-option>
+              }
             }
           </mat-optgroup>
         }
       } @else {
         @for (option of options; track option.value) {
-          <mat-option [value]="option.value">
-            <ng-container
-              *ngTemplateOutlet="autocompleteOption; context: { option }"
-            ></ng-container>
-          </mat-option>
+          @if (!optionIsSelected(option.value)) {
+            <mat-option
+              [value]="option.value"
+              [attr.aria-checked]="column.multiple ? false : null"
+            >
+              <ng-container
+                *ngTemplateOutlet="autocompleteOption; context: { option }"
+              ></ng-container>
+            </mat-option>
+          }
         }
       }
 
@@ -62,6 +112,7 @@
     </mat-autocomplete>
 
     @if (
+      !column.multiple &&
       selectControl.value !== null &&
       selectControl.value !== undefined &&
       selectControl.value !== ""
@@ -79,8 +130,13 @@
   </mat-form-field>
 }
 
-<ng-template #autocompleteOption let-option="option">
+<ng-template #autocompleteOption let-option="option" let-checked="checked">
   <div class="option">
+    @if (column.multiple) {
+      <mat-icon aria-hidden="true">{{
+        checked ? "check_box" : "check_box_outline_blank"
+      }}</mat-icon>
+    }
     @if (option.icon) {
       @switch (option.iconSrc) {
         @case ("svg") {

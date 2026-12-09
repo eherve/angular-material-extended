@@ -37,6 +37,19 @@ mat-form-field {
   }
 }
 
+.multiple-search:not(:focus) {
+  text-overflow: ellipsis;
+}
+
+.selection-divider:not(
+    :has(
+      ~ mat-option[aria-checked="false"],
+      ~ mat-optgroup mat-option[aria-checked="false"]
+    )
+  ) {
+  display: none;
+}
+
 .option {
   display: flex;
   box-sizing: border-box;

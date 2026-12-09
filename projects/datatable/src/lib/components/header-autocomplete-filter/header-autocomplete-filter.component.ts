@@ -3,7 +3,9 @@
 import { CommonModule } from "@angular/common";
 import {
   AfterViewInit,
+  afterNextRender,
   ChangeDetectorRef,
+  computed,
   Component,
   ElementRef,
   forwardRef,
@@ -28,9 +30,11 @@ import {
 import {
   MatAutocomplete,
   MatAutocompleteModule,
+  MatAutocompleteTrigger,
 } from "@angular/material/autocomplete";
 import { MatButtonModule } from "@angular/material/button";
 import { MatFormFieldModule } from "@angular/material/form-field";
+import { MatDividerModule } from "@angular/material/divider";
 import { MatIconModule } from "@angular/material/icon";
 import { MatInputModule } from "@angular/material/input";
 import { MatProgressBarModule } from "@angular/material/progress-bar";
@@ -38,13 +42,13 @@ import { IntersectionObserverModule } from "ngx-intersection-observer";
 import {
   BehaviorSubject,
   catchError,
-  debounceTime,
+  concat,
   defer,
   filter,
   finalize,
   map,
   of,
-  startWith,
+  timer,
   Subject,
   Subscription,
   switchMap,
@@ -69,6 +73,7 @@ import {
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
+    MatDividerModule,
     MatInputModule,
     MatProgressBarModule,
     ReactiveFormsModule,
@@ -95,7 +100,15 @@ export class HeaderAutocompleteFilterComponent<Record>
   groups: { name: string; options: DatatableSearchListOption[] }[] = [];
   hasMore = false;
   readonly searching = signal(false);
+  readonly selectedOptions = signal<DatatableSearchListOption[]>([]);
+  readonly multipleQuery = signal<string | null>(null);
+  readonly selectionSummary = computed(() =>
+    this.selectedOptions()
+      .map((option) => stripHtml(option.name))
+      .join(", "),
+  );
   @ViewChild("input") input!: ElementRef<HTMLInputElement>;
+  @ViewChild(MatAutocompleteTrigger) private trigger!: MatAutocompleteTrigger;
   @ViewChild(MatAutocomplete) auto!: MatAutocomplete;
   control!: FormControl<any>;
   selectControl = new FormControl();
@@ -107,7 +120,8 @@ export class HeaderAutocompleteFilterComponent<Record>
   private filter$ = new BehaviorSubject<string | undefined>(undefined);
   private nextPage$ = new Subject<void>();
   readonly panelBoundary = input<DatatableFilterPanelBoundary>();
-  protected readonly panelSizing = new HeaderFilterPanelSizing();
+  private panelListeners?: AbortController;
+  private readonly panelSizing = new HeaderFilterPanelSizing();
 
   datatableIntl = inject(NgxMatDatatableIntl);
 
@@ -120,6 +134,29 @@ export class HeaderAutocompleteFilterComponent<Record>
   private selectedOption?: DatatableSearchListOption;
 
   writeValue(value: { value: any; name?: string }): void {
+    if (this.column.multiple) {
+      const values = Array.isArray(value?.value)
+        ? value.value
+        : this.isEmptyValue(value?.value)
+          ? []
+          : [value.value];
+      const knownOptions = [
+        ...this.selectedOptions(),
+        ...this.options,
+        ...(this.column.searchValueOptions ?? []),
+      ];
+      this.selectedOptions.set(
+        [...new Set<unknown>(values)].map(
+          (id) =>
+            knownOptions.find((option) => option.value === id) ?? {
+              value: id,
+              name: String(id),
+            },
+        ),
+      );
+      if (this.viewInitialized) void this.resolveMultipleOptions();
+      return;
+    }
     if (value?.value !== this.selectControl.value) {
       this.selectedOption =
         this.options.find((option) => option.value === value?.value) ??
@@ -133,6 +170,7 @@ export class HeaderAutocompleteFilterComponent<Record>
   setDisabledState(isDisabled: boolean): void {
     if (isDisabled) this.selectControl.disable({ emitEvent: false });
     else this.selectControl.enable({ emitEvent: false });
+    this.changeDetectorRef.markForCheck();
   }
 
   registerOnChange(onChange: (value: any) => void): void {
@@ -152,6 +190,7 @@ export class HeaderAutocompleteFilterComponent<Record>
     this.control = ngControl.control as UntypedFormControl;
     this.subsink.add(
       this.selectControl.valueChanges.subscribe((value: any) => {
+        if (this.column.multiple) return;
         this.resolutionVersion++;
         this.selectedOption =
           this.options.find((option) => option.value === value) ??
@@ -169,12 +208,13 @@ export class HeaderAutocompleteFilterComponent<Record>
     );
     this.buildOptions();
     this.viewInitialized = true;
-    void this.resolveSelectedOption();
+    if (this.column.multiple) void this.resolveMultipleOptions();
+    else void this.resolveSelectedOption();
     this.changeDetectorRef.detectChanges();
   }
 
   ngOnDestroy(): void {
-    this.panelSizing.close();
+    this.closePanel();
     this.viewInitialized = false;
     this.resolutionVersion++;
     this.subsink.unsubscribe();
@@ -186,6 +226,11 @@ export class HeaderAutocompleteFilterComponent<Record>
   }
 
   focus(): void {
+    if (this.column.multiple) {
+      this.multipleQuery.set("");
+      if (this.column.loadOnFocus || this.filter$.value) this.filter$.next("");
+      return;
+    }
     if (
       this.column.loadOnFocus &&
       this.isEmptyValue(this.selectControl.value)
@@ -197,12 +242,137 @@ export class HeaderAutocompleteFilterComponent<Record>
   }
 
   filter(): void {
-    this.resolutionVersion++;
+    if (!this.column.multiple) this.resolutionVersion++;
     const search = this.input.nativeElement.value;
+    if (this.column.multiple) this.multipleQuery.set(search);
     this.filter$.next(search);
   }
 
+  openPanel(origin: HTMLElement): void {
+    this.closePanel();
+    this.panelSizing.open(this.auto, origin, this.panelBoundary());
+    if (!this.column.multiple) return;
+    const listeners = new AbortController();
+    this.panelListeners = listeners;
+    const eventOptions = { capture: true, signal: listeners.signal };
+    // MatAutocomplete emits opened before its panel view is available.
+    afterNextRender(
+      () => {
+        if (listeners.signal.aborted) return;
+        const panel: HTMLElement = this.auto.panel.nativeElement;
+        const optionFor = (event: MouseEvent) => {
+          const element =
+            event.target instanceof Element
+              ? event.target.closest('[role="option"]')
+              : null;
+          return (
+            element &&
+            this.auto.options.find(
+              (option) => option.id === element.id && !option.disabled,
+            )
+          );
+        };
+        panel.addEventListener(
+          "mousedown",
+          (event) => {
+            if (event.button === 0 && optionFor(event)) event.preventDefault();
+          },
+          eventOptions,
+        );
+        panel.addEventListener(
+          "click",
+          (event) => {
+            const option = optionFor(event);
+            if (!option) return;
+            // Handle the toggle before Material commits a single value and closes the overlay.
+            event.stopPropagation();
+            this.selectOption(option.value);
+          },
+          eventOptions,
+        );
+        this.input.nativeElement.addEventListener(
+          "keydown",
+          (event) => {
+            const option = this.trigger.activeOption;
+            if (
+              event.key !== "Enter" ||
+              event.isComposing ||
+              !option ||
+              option.disabled ||
+              event.altKey ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.shiftKey
+            )
+              return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            this.selectOption(option.value);
+          },
+          eventOptions,
+        );
+      },
+      { injector: this.injector },
+    );
+  }
+
+  closePanel(): void {
+    this.panelListeners?.abort();
+    this.panelSizing.close();
+  }
+
+  selectOption(value: unknown): void {
+    if (!this.column.multiple || this.selectControl.disabled) return;
+    if (this.optionIsSelected(value)) {
+      this.selectedOptions.update((options) =>
+        options.filter((item) => item.value !== value),
+      );
+    } else {
+      const option = this.options.find((item) => item.value === value);
+      if (!option) return;
+      this.selectedOptions.update((options) => [...options, option]);
+    }
+    this.emitMultipleSelection();
+  }
+
+  optionIsSelected(value: unknown): boolean {
+    return this.selectedOptions().some((option) => option.value === value);
+  }
+
+  private emitMultipleSelection(): void {
+    const value = this.selectedOptions().map((option) => option.value);
+    this.onChange(
+      value.length ? { value, operator: "$in", regex: false } : undefined,
+    );
+  }
+
+  private async resolveMultipleOptions(): Promise<void> {
+    const version = ++this.resolutionVersion;
+    const resolveOption = this.column.resolveOption;
+    if (!resolveOption) return;
+
+    await Promise.all(
+      this.selectedOptions().map(async (selected) => {
+        try {
+          const option = await resolveOption(selected.value);
+          if (
+            !option ||
+            option.value !== selected.value ||
+            version !== this.resolutionVersion
+          )
+            return;
+          this.selectedOptions.update((options) =>
+            options.map((current) => (current === selected ? option : current)),
+          );
+        } catch {
+          // Keep the selected value when its label is unavailable.
+        }
+      }),
+    );
+  }
+
   displayWith = (value: any): string => {
+    if (this.column.multiple) return "";
     const option =
       this.options.find((option) => option.value === value) ??
       (this.selectedOption?.value === value ? this.selectedOption : undefined);
@@ -272,14 +442,13 @@ export class HeaderAutocompleteFilterComponent<Record>
       this.filter$
         .pipe(
           filter((value) => typeof value === "string"),
-          debounceTime(300),
           switchMap((search: string) => {
-            this.auto.panel;
             this.options = [];
             this.groups = [];
+            this.hasMore = false;
+            this.searching.set(true);
             let skip = 0;
-            return this.nextPage$.pipe(
-              startWith(skip),
+            return concat(timer(search.length ? 300 : 0), this.nextPage$).pipe(
               switchMap(() =>
                 defer(() => {
                   this.searching.set(true);

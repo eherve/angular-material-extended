@@ -89,6 +89,17 @@ the stored filter unchanged; successful resolution refreshes the input without e
 For columns with a resolver, an unresolved value is never displayed as raw text: the input stays blank until its label
 is known, including when lookup fails or returns no option. Columns without a resolver keep their existing display.
 
+## Multiple autocomplete filters
+
+Set `multiple: true` on a searchable `autocomplete` column to select several
+suggestions. The filter sends the selected values with the `$in` operator.
+The unfocused field displays selected labels on one line with an ellipsis when needed.
+Focus the field to search. A divider separates selected options from suggestions.
+Selected options appear checked at the top of the panel. Selecting one again removes it. Toggling options keeps the panel open and preserves
+the search text. Click outside, press Escape, or tab away to close it.
+Removing the last selection clears the filter. Provide `resolveOption` to
+restore the label of each selected value when restoring a saved filter.
+
 ## Select and autocomplete filter layout
 
 Select and autocomplete header panels grow to fit their options and scroll when they reach the available height.

@@ -44,6 +44,87 @@ describe("HeaderAutocompleteFilterComponent", () => {
     expect(component).toBeTruthy();
   });
 
+  it("adds and removes suggestions as an inclusion filter", () => {
+    Object.assign(component.column, { multiple: true });
+    component.options = [
+      { value: "zone", name: "Zone" },
+      { value: "point", name: "Point" },
+    ];
+    const onChange = jasmine.createSpy("filter change");
+    component.registerOnChange(onChange);
+
+    component.selectOption("zone");
+    component.selectOption("point");
+    expect(onChange).toHaveBeenCalledWith({
+      value: ["zone", "point"],
+      operator: "$in",
+      regex: false,
+    });
+
+    component.selectOption("zone");
+    expect(onChange).toHaveBeenCalledWith({
+      value: ["point"],
+      operator: "$in",
+      regex: false,
+    });
+    component.selectOption("point");
+    expect(onChange).toHaveBeenCalledWith(undefined);
+  });
+
+  it("keeps the same open panel and query across multiple clicks", async () => {
+    component.column.multiple = true;
+    const started = new Promise<void>((ready) => {
+      component.column.options = async () => {
+        ready();
+        return [
+          { value: "zone", name: "Zone" },
+          { value: "point", name: "Zone point" },
+        ];
+      };
+    });
+    fixture.autoDetectChanges();
+    const input = component.input.nativeElement;
+    input.focus();
+    input.value = "zo";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await started;
+    await fixture.whenStable();
+    const panel: HTMLElement = component.auto.panel.nativeElement;
+    for (const checked of [false, false, true]) {
+      const row = panel.querySelector<HTMLElement>(
+        `[aria-checked="${checked}"]`,
+      )!;
+      row.click();
+      await fixture.whenStable();
+      expect(component.auto.panel.nativeElement).toBe(panel);
+      expect(input.value).toBe("zo");
+    }
+    expect(component.selectedOptions().map((option) => option.value)).toEqual([
+      "point",
+    ]);
+  });
+
+  it("restores multiple labels without emitting a filter change", fakeAsync(() => {
+    component.column.multiple = true;
+    component.column.resolveOption = async (value) => ({
+      value,
+      name: "Label " + value,
+    });
+    const onChange = jasmine.createSpy("filter change");
+    component.registerOnChange(onChange);
+
+    component.writeValue({ value: ["zone", "point"] });
+    flushMicrotasks();
+
+    fixture.detectChanges();
+    expect(component.input.nativeElement.value).toBe("Label zone, Label point");
+    expect(component.selectedOptions().map((option) => option.name)).toEqual([
+      "Label zone",
+      "Label point",
+    ]);
+    expect(onChange).not.toHaveBeenCalled();
+  }));
+
   it("shows the progress bar while autocomplete options are loading", async () => {
     let finishSearch!: (options: DatatableSearchListOption[]) => void;
     const searchStarted = new Promise<void>((started) => {
@@ -74,6 +155,36 @@ describe("HeaderAutocompleteFilterComponent", () => {
     await fixture.whenStable();
     expect(panel.querySelector("mat-progress-bar")).toBeNull();
   });
+
+  it("drops previous suggestions immediately and ignores superseded responses", fakeAsync(() => {
+    let finish!: (options: DatatableSearchListOption[]) => void;
+    component.column.options = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    component.column.multiple = true;
+    component.column.loadOnFocus = true;
+    component.options = [{ value: "old", name: "Old" }];
+    component.selectOption("old");
+    component.focus();
+
+    expect(component.options).toEqual([]);
+    expect(component.selectedOptions().length).toBe(1);
+    expect(component.searching()).toBeTrue();
+    tick(0);
+    component.input.nativeElement.value = "new";
+    component.filter();
+    finish([{ value: "stale", name: "Stale" }]);
+    flushMicrotasks();
+    expect(component.options).toEqual([]);
+    expect(component.searching()).toBeTrue();
+
+    tick(300);
+    finish([{ value: "new", name: "New" }]);
+    flushMicrotasks();
+    expect(component.options.map((option) => option.value)).toEqual(["new"]);
+    expect(component.searching()).toBeFalse();
+  }));
 
   it("should recover after an options loading error", fakeAsync(() => {
     let callCount = 0;
